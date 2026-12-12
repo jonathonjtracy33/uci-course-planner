@@ -5,7 +5,12 @@ import type { ApExam } from "@/lib/planner/ap";
 // { AND: [{ prereqType: "course", courseId: "I&C SCI 46", ... }, { OR: [...] }] }
 export type PrereqLeaf =
   | { prereqType: "course"; courseId: string; coreq: boolean; minGrade?: string }
-  | { prereqType: "exam"; examName: string; minGrade?: string };
+  | { prereqType: "exam"; examName: string; minGrade?: string }
+  // Restrictions, not things to schedule: "Global Health majors only", "lower-division writing done".
+  // Anyone reading a tree must check prereqType === "course" rather than assume it: the Anteater API
+  // added these in late 2026 and may add more.
+  | { prereqType: "affiliation"; affiliation: { type: string; value: string } }
+  | { prereqType: "standing"; standing: { type: string; value: string } };
 export type PrereqTree = PrereqLeaf | { AND: PrereqTree[] } | { OR: PrereqTree[] } | { NOT: PrereqTree[] };
 
 // A major requirement block: either "take N of these courses" or "satisfy N of these sub-groups"

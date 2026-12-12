@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PrereqTree } from "@/db/schema";
 import { prereqStatus } from "./prereq-status";
+import { resolveTree, treeCost } from "./planner/prereqs";
 import { checkRestriction } from "./restrictions";
 
 const course = (courseId: string, coreq = false): PrereqTree => ({ prereqType: "course", courseId, coreq });
@@ -8,6 +9,19 @@ const state = (have: string[], exams: [string, number][] = [], sameQuarter: stri
   ({ have: new Set(have), exams: new Map(exams), sameQuarter: new Set(sameQuarter) });
 
 describe("prerequisite status", () => {
+  it("treats major and standing restrictions as nothing to schedule (they crashed the build in Nov 2026)", () => {
+    const tree: PrereqTree = { AND: [
+      course("WRITING 39C"),
+      { prereqType: "standing", standing: { type: "writingRequirement", value: "LOWER DIVISION WRITING" } },
+      { OR: [{ prereqType: "affiliation", affiliation: { type: "major", value: "GLOBAL HEALTH" } }] },
+    ] };
+    expect(prereqStatus(tree, state([]))).toEqual({ met: false, missing: [{ kind: "course", id: "WRITING39C", code: "WRITING 39C" }] });
+    expect(prereqStatus(tree, state(["WRITING39C"])).met).toBe(true);
+    const ctx = { catalog: new Map([["WRITING39C", { prerequisiteTree: null, honors: false }]]) as never, have: new Set<string>(), exams: new Map() };
+    expect(treeCost(tree, ctx)).toBe(1);
+    expect(resolveTree(tree, ctx)).toEqual([{ id: "WRITING39C", coreq: false }]);
+  });
+
   it("is met with no prerequisites", () => {
     expect(prereqStatus(null, state([]))).toEqual({ met: true, missing: [] });
   });

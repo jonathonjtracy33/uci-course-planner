@@ -22,6 +22,7 @@ export function treeCost(tree: PrereqTree | null, ctx: PrereqContext, memo = new
   if (!tree) return 0;
   if (isLeaf(tree)) {
     if (tree.prereqType === "exam") return passed(tree.examName, tree.minGrade, ctx) ? 0 : Infinity;
+    if (tree.prereqType !== "course") return 0; // a major/standing restriction: nothing to schedule
     return courseCost(normalizeCourseId(tree.courseId), ctx, memo, visiting);
   }
   if ("AND" in tree) {
@@ -72,7 +73,7 @@ export type Requisite = { id: string; coreq: boolean };
 export function resolveTree(tree: PrereqTree | null, ctx: PrereqContext): Requisite[] {
   if (!tree) return [];
   if (isLeaf(tree)) {
-    if (tree.prereqType === "exam") return [];
+    if (tree.prereqType !== "course") return [];
     const id = normalizeCourseId(tree.courseId);
     return Number.isFinite(courseCost(id, ctx)) ? [{ id, coreq: tree.coreq }] : [];
   }

@@ -25,6 +25,7 @@ export function prereqStatus(tree: PrereqTree | null, s: StudentState): PrereqSt
       const met = score !== undefined && (!Number.isFinite(needed) || score >= needed);
       return { met, missing: met ? [] : [{ kind: "exam", name: tree.examName }] };
     }
+    if (tree.prereqType !== "course") return { met: true, missing: [] }; // a major/standing restriction
     const id = normalizeCourseId(tree.courseId);
     const met = s.have.has(id) || (tree.coreq && !!s.sameQuarter?.has(id));
     return { met, missing: met ? [] : [{ kind: "course", id, code: tree.courseId }] };
