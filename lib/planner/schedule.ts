@@ -61,6 +61,8 @@ export function earliestQuarter(item: PlannedItem, course?: CatalogCourse, gradu
   if (item.placeholder) return 3;
   if (!course) return 0;
   if (/seniors only/i.test(course.restriction ?? "") || /senior design|capstone/i.test(course.title)) return Math.max(3, Math.min(9, graduateAt - 3));
+  // "Upper-division students only" means junior standing (90 units), not just an upper-division course.
+  if (/upper-division students only/i.test(course.restriction ?? "") && !/^recommended/i.test(course.restriction ?? "")) return Math.max(3, Math.min(6, graduateAt - 6));
   if (/^Upper Division/.test(course.courseLevel ?? "")) return 3;
   return 0;
 }

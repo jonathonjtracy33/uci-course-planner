@@ -8,6 +8,14 @@ const course = (courseId: string, coreq = false): PrereqTree => ({ prereqType: "
 const state = (have: string[], exams: [string, number][] = [], sameQuarter: string[] = []) =>
   ({ have: new Set(have), exams: new Map(exams), sameQuarter: new Set(sameQuarter) });
 
+describe("restrictions", () => {
+  it("treats a recommendation as advice and a broader major name as a match", () => {
+    expect(checkRestriction("Recommended: Upper-division students only.", { year: 2, majorName: "Major in English" }).kind).toBe("priority");
+    expect(checkRestriction("Music majors only.", { year: 2, majorName: "Major in Music Performance" }).kind).toBe("ok");
+    expect(checkRestriction("Music majors only.", { year: 2, majorName: "Major in History" }).kind).toBe("blocked");
+  });
+});
+
 describe("prerequisite status", () => {
   it("treats major and standing restrictions as nothing to schedule (they crashed the build in Nov 2026)", () => {
     const tree: PrereqTree = { AND: [

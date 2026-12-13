@@ -68,12 +68,18 @@ function apply(req: Requirement, sel: Selection, catalog: Catalog, completed: Se
   const size = req.requirementType === "Course" ? () => 1 : (id: string) => unitsOf(catalog.get(id)!);
 
   // Courses the student already has count toward this requirement. A non-repeatable course may
-  // also count toward another requirement; a repeatable one only counts for as many times as it's
-  // taken, so "3 more sections of DRAMA 81" really adds three.
+  // also count toward another requirement, except one that asks for "additional" courses; a
+  // repeatable one only counts for as many times as it's taken, so "3 more sections of DRAMA 81"
+  // really adds three.
+  const additional = ADDITIONAL.test(req.label);
   let need = req.requirementType === "Course" ? req.courseCount : req.unitCount;
   for (const id of options) {
     if (!owned.has(id) || need <= 0) continue;
-    if (maxTimesOf(id, catalog) === 1) need -= size(id);
+    if (maxTimesOf(id, catalog) === 1) {
+      if (additional && (sel.used.get(id) ?? 0) > 0) continue; // already counted for another requirement
+      sel.used.set(id, (sel.used.get(id) ?? 0) + 1);
+      need -= size(id);
+    }
     else
       for (let free = timesTaken(id, sel, completed) - (sel.used.get(id) ?? 0); free > 0 && need > 0; free--) {
         sel.used.set(id, (sel.used.get(id) ?? 0) + 1);
@@ -87,7 +93,7 @@ function apply(req: Requirement, sel: Selection, catalog: Catalog, completed: Se
     sel.used.set(id, (sel.used.get(id) ?? 0) + 1);
     need -= size(id);
   }
-  need = repeat(options, need, size, sel, catalog);
+  need = repeat(options, need, size, sel, catalog, completed, reason);
 
   if (need > 0 && options.length === 0) {
     // e.g. "Specify a specialization" or "12 units of approved electives": the student chooses
@@ -98,6 +104,10 @@ function apply(req: Requirement, sel: Selection, catalog: Catalog, completed: Se
   }
 }
 
+// "2 Additional Lower-Div ENGLISH Courses", "3 Add'l electives": courses beyond the ones other
+// requirements already use.
+const ADDITIONAL = /\badditional\b|\badd'l\b/i;
+
 const maxTimesOf = (id: string, catalog: Catalog) => catalog.get(id)?.maxTimes ?? 1;
 const timesTaken = (id: string, sel: Selection, completed: Set<string>) =>
   (completed.has(id) ? 1 : 0) + (sel.courses.has(id) ? 1 + (sel.repeats.get(id) ?? 0) : 0);
@@ -106,15 +116,18 @@ const timesTaken = (id: string, sel: Selection, completed: Set<string>) =>
 // "3 sections of DRAMA 81"): take repeatable planned courses again, up to their limit. A
 // requirement that names a single course several times ("2 quarters of ARTHIS 198") says it's
 // repeatable even when the course data doesn't.
-function repeat(options: string[], need: number, size: (id: string) => number, sel: Selection, catalog: Catalog): number {
+// A course the student already took counts too: two quarters of ENGLISH 101W with one done means
+// one more to plan.
+function repeat(options: string[], need: number, size: (id: string) => number, sel: Selection, catalog: Catalog, completed: Set<string>, reason: string): number {
   const limit = (id: string) => (options.length === 1 ? Infinity : maxTimesOf(id, catalog));
-  const repeatable = options.filter((id) => sel.courses.has(id) && limit(id) > 1);
+  const repeatable = options.filter((id) => (sel.courses.has(id) || completed.has(id)) && limit(id) > 1);
   for (let progress = true; need > 0 && progress; ) {
     progress = false;
     for (const id of repeatable) {
       if (need <= 0) break;
-      if (1 + (sel.repeats.get(id) ?? 0) >= limit(id)) continue;
-      sel.repeats.set(id, (sel.repeats.get(id) ?? 0) + 1);
+      if (timesTaken(id, sel, completed) >= limit(id)) continue;
+      if (!sel.courses.has(id)) sel.courses.set(id, reason); // first time in the plan (taken before)
+      else sel.repeats.set(id, (sel.repeats.get(id) ?? 0) + 1);
       sel.used.set(id, (sel.used.get(id) ?? 0) + 1);
       need -= size(id);
       progress = true;

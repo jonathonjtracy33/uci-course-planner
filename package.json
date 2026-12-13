@@ -12,7 +12,8 @@
     "plan": "tsx --env-file-if-exists=.env.local scripts/plan.ts",
     "test": "vitest run",
     "ingest:schedule": "tsx --env-file-if-exists=.env.local scripts/ingest-schedule.ts",
-    "feedback": "tsx --env-file-if-exists=.env.local scripts/feedback.ts"
+    "feedback": "tsx --env-file-if-exists=.env.local scripts/feedback.ts",
+    "simulate": "tsx --env-file-if-exists=.env.local scripts/simulate-students.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

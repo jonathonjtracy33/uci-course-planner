@@ -14,6 +14,14 @@ export type PrereqContext = {
 
 const isLeaf = (t: PrereqTree): t is PrereqLeaf => "prereqType" in t;
 
+// A placement exam isn't something a student lacks: anyone can take it to start a language
+// sequence. So when it's the only way in (SPANISH 1A), it counts as met. When there are other
+// options (MATH 2A: MATH 1B or placement; ENGR 1A: AP Chemistry, SAT, or placement), it doesn't, so
+// the plan takes the course route (in order, assuming nothing) or a course without that hurdle.
+const PLACEMENT = /placement/i;
+const isPlacement = (t: PrereqTree) => isLeaf(t) && t.prereqType === "exam" && PLACEMENT.test(t.examName);
+const orOptions = (options: PrereqTree[]): PrereqTree[] => (options.every(isPlacement) ? options : options.filter((t) => !isPlacement(t)));
+
 // Number of new courses needed to satisfy `tree`. Infinity means "can't be satisfied"
 // (e.g. a retired course or an exam the student hasn't taken). Inside an AND an impossible
 // branch is skipped rather than poisoning the whole course: the catalog is full of retired
@@ -21,7 +29,7 @@ const isLeaf = (t: PrereqTree): t is PrereqLeaf => "prereqType" in t;
 export function treeCost(tree: PrereqTree | null, ctx: PrereqContext, memo = new Map<string, number>(), visiting = new Set<string>()): number {
   if (!tree) return 0;
   if (isLeaf(tree)) {
-    if (tree.prereqType === "exam") return passed(tree.examName, tree.minGrade, ctx) ? 0 : Infinity;
+    if (tree.prereqType === "exam") return isPlacement(tree) || passed(tree.examName, tree.minGrade, ctx) ? 0 : Infinity;
     if (tree.prereqType !== "course") return 0; // a major/standing restriction: nothing to schedule
     return courseCost(normalizeCourseId(tree.courseId), ctx, memo, visiting);
   }
@@ -32,7 +40,10 @@ export function treeCost(tree: PrereqTree | null, ctx: PrereqContext, memo = new
     // whole requirement is (e.g. ICS H32's only prerequisite is an AP exam the student didn't take).
     return costs.length && !possible.length ? Infinity : possible.reduce((a, b) => a + b, 0);
   }
-  if ("OR" in tree) return Math.min(...tree.OR.map((t) => treeCost(t, ctx, memo, visiting)));
+  if ("OR" in tree) {
+    const options = orOptions(tree.OR);
+    return options.length ? Math.min(...options.map((t) => treeCost(t, ctx, memo, visiting))) : Infinity;
+  }
   return 0; // NOT: a restriction, not something to schedule
 }
 
@@ -51,6 +62,12 @@ function passed(examName: string, minGrade: string | undefined, ctx: PrereqConte
 const UNREACHABLE = 50;
 // Honors courses usually need honors-program admission, so prefer the regular version.
 const HONORS = 10;
+// A summer-only course (e.g. SPANISH S1AB, an intensive) only fits students taking summer classes,
+// so prefer a regular-year option when there is one.
+const SUMMER_ONLY = 10;
+// Only for new transfer students (e.g. BIO SCI 190): avoid unless nothing else satisfies it.
+const TRANSFER_ONLY = /transfer students only/i;
+const summerOnly = (terms: string[] | undefined) => !!terms?.length && terms.every((t) => t.includes("Summer"));
 
 export function courseCost(id: string, ctx: PrereqContext, memo = new Map<string, number>(), visiting = new Set<string>()): number {
   if (ctx.have.has(id)) return 0;
@@ -61,7 +78,7 @@ export function courseCost(id: string, ctx: PrereqContext, memo = new Map<string
   visiting.add(id);
   const inner = treeCost(course.prerequisiteTree, ctx, memo, visiting);
   visiting.delete(id);
-  const cost = 1 + (Number.isFinite(inner) ? inner : UNREACHABLE) + (course.honors ? HONORS : 0);
+  const cost = 1 + (Number.isFinite(inner) ? inner : UNREACHABLE) + (course.honors ? HONORS : 0) + (summerOnly(course.terms) ? SUMMER_ONLY : 0) + (TRANSFER_ONLY.test(course.restriction ?? "") ? UNREACHABLE : 0);
   memo.set(id, cost);
   return cost;
 }
@@ -82,7 +99,7 @@ export function resolveTree(tree: PrereqTree | null, ctx: PrereqContext): Requis
     const memo = new Map<string, number>();
     let best: PrereqTree | null = null;
     let bestCost = Infinity;
-    for (const option of tree.OR) {
+    for (const option of orOptions(tree.OR)) {
       const cost = treeCost(option, ctx, memo);
       if (cost < bestCost) [best, bestCost] = [option, cost];
     }

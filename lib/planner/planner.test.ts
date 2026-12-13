@@ -349,3 +349,57 @@ describe("student edits", () => {
     expect(buildPlan(reqs, catalog, { ...opts, removed: ["ZZZ"] }).removed).toEqual([]);
   });
 });
+
+describe("requirement edge cases found by the student simulation", () => {
+  it("plans the rest of a repeated requirement when the student already took it once", () => {
+    const catalog = catalogOf(course("ENGLISH101W"), course("DRAMA81", { maxTimes: 6 }));
+    const english = buildPlan([take("ENGLISH 101W", ["ENGLISH101W"], 2)], catalog, { ...opts, completed: ["ENGLISH101W"] });
+    expect(planned(english)).toEqual(["ENGLISH101W"]);
+    expect(english.warnings).toEqual([]);
+    const drama = buildPlan([take("3 sections", ["DRAMA81"], 3), take("3 more", ["DRAMA81"], 3)], catalog, { ...opts, completed: ["DRAMA81"] });
+    expect(planned(drama)).toHaveLength(5);
+  });
+
+  it("doesn't count a course toward an 'additional' requirement if another requirement used it", () => {
+    const catalog = catalogOf(course("E102A"), course("E102B"), course("E103"), course("E105"));
+    const plan = buildPlan([take("E102A", ["E102A"]), take("E102B", ["E102B"]), take("2 Additional Courses 102 Or Above", ["E102A", "E102B", "E103", "E105"], 2)], catalog, opts);
+    expect(planned(plan)).toEqual(["E102A", "E102B", "E103", "E105"]);
+  });
+
+  it("treats a placement exam as something any student can take", () => {
+    const catalog = catalogOf(
+      course("SPANISH1A", { prerequisiteTree: exam("PLACEMENT EXAM") }),
+      course("SPANISHS1AB", { terms: ["2024 Summer1", "2025 Summer1"] }),
+      course("SPANISH1B", { prerequisiteTree: or(req("SPANISH1A"), req("SPANISHS1AB")) }),
+    );
+    const plan = buildPlan([take("SPANISH 1B", ["SPANISH1B"])], catalog, opts);
+    expect(planned(plan)).toEqual(["SPANISH1A", "SPANISH1B"]);
+  });
+});
+
+describe("placement exams", () => {
+  it("plans the course route when a course is the other option, so the order is right", () => {
+    const catalog = catalogOf(course("MATH1B"), course("MATH2A", { prerequisiteTree: or(req("MATH1B"), exam("PLACEMENT EXAM")) }));
+    const plan = buildPlan([take("MATH 2A", ["MATH2A"])], catalog, opts);
+    expect(planned(plan)).toEqual(["MATH1B", "MATH2A"]);
+    expect(where(plan, "MATH1B")).toBeLessThan(where(plan, "MATH2A"));
+  });
+});
+
+describe("choosing between equivalent courses", () => {
+  it("doesn't pick a course whose only way in is an exam the student doesn't have, over one they can take", () => {
+    const catalog = catalogOf(
+      course("MATH2A"),
+      course("CHEM1A", { prerequisiteTree: or(req("MATH2A", true), exam("AP CHEMISTRY", "3"), exam("PLACEMENT EXAM")) }),
+      course("ENGR1A", { prerequisiteTree: or(exam("AP CHEMISTRY", "3"), exam("PLACEMENT EXAM")) }),
+      course("CHEM1B", { prerequisiteTree: or(req("ENGR1A"), req("CHEM1A")) }),
+    );
+    const plan = buildPlan([take("MATH 2A", ["MATH2A"]), take("CHEM 1B", ["CHEM1B"])], catalog, opts);
+    expect(planned(plan)).toEqual(["CHEM1A", "CHEM1B", "MATH2A"]);
+  });
+
+  it("waits until junior year for 'upper-division students only' courses", () => {
+    const plan = buildPlan([take("LPS 100", ["LPS100"])], catalogOf(course("LPS100", { restriction: "Upper-division students only.", courseLevel: "Upper Division (100-199)" })), opts);
+    expect(plan.quarters.find((q) => q.items.length)!.index).toBeGreaterThanOrEqual(6);
+  });
+});
