@@ -54,6 +54,8 @@ export type PlanOptions = {
   summerUnits?: number; // unit limit for a summer (two sessions), default 12
   maxQuarters?: number; // hard stop when a plan overflows, default 18
   offeredSince?: number; // only trust offerings from this year on; default startYear - 4
+  pinned?: Record<string, number>; // item id -> quarter index the student moved it to
+  removed?: string[]; // item ids the student took out of the plan
 };
 
 export type PlannedItem = {
@@ -80,5 +82,6 @@ export type Plan = {
   majorUnitsPerQuarter: number; // the load the balancer settled on
 
   unscheduled: { item: PlannedItem; reason: string }[];
+  removed: PlannedItem[]; // required items the student took out of the plan
   warnings: string[];
 };

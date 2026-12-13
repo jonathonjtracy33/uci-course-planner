@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrereqTree } from "@/db/schema";
-import { availableGes, subjectFor } from "./available-ges";
+import { availableGes, geCategoryCount, MULTI } from "./available-ges";
 import { geProgress } from "./ge";
 import type { GeCandidate } from "./ge-recommend";
 
@@ -16,17 +16,20 @@ const base = {
   standing: { year: 1, majorName: "Major in Informatics" },
   owned: new Set<string>(),
   scheduleTerm: null,
-  subject: null,
+  filter: null,
   openUnits: 8,
 };
 const codes = (r: { results: { course: GeCandidate }[] }) => r.results.map((a) => a.course.code);
 
 describe("available GEs", () => {
-  it("sorts departments into subjects", () => {
-    expect(subjectFor("HISTORY 21B")).toBe("history");
-    expect(subjectFor("BIO SCI 9B")).toBe("science");
-    expect(subjectFor("I&C SCI 31")).toBe("computing");
-    expect(subjectFor("UNI STU 3")).toBe("other");
+  it("counts Va and Vb as one category when asking if a class counts for several", () => {
+    expect(geCategoryCount(["GE-3", "GE-8"])).toBe(2);
+    expect(geCategoryCount(["GE-5A", "GE-5B"])).toBe(1);
+  });
+
+  it("shows classes that count toward two or more GE categories", () => {
+    const courses = [ge("ANTHRO 2A", ["GE-3", "GE-8"]), ge("HISTORY 21A", ["GE-4"]), ge("MATH 2A", ["GE-5A", "GE-5B"])];
+    expect(codes(availableGes({ ...base, courses, filter: MULTI }))).toEqual(["ANTHRO 2A"]);
   });
 
   it("only shows classes the student can take: prerequisites done, not restricted, not already had", () => {
@@ -37,7 +40,7 @@ describe("available GEs", () => {
       ge("HISTORY 21B", ["GE-4"]),
       ge("HISTORY 21C", ["GE-4"], { seasons: "F" }), // not offered in Winter
     ];
-    const out = availableGes({ ...base, courses, subject: "history", owned: new Set(["HISTORY21B"]) });
+    const out = availableGes({ ...base, courses, filter: "GE-4", owned: new Set(["HISTORY21B"]) });
     expect(codes(out)).toEqual(["HISTORY 21A"]);
   });
 
@@ -48,7 +51,7 @@ describe("available GEs", () => {
       ge("MUSIC 9", ["GE-4"], live("Winter 2027", "Waitl")),
       ge("MUSIC 3", ["GE-4"]), // not on this quarter's schedule
     ];
-    expect(codes(availableGes({ ...base, courses, subject: "arts", scheduleTerm: "Winter 2027" }))).toEqual(["MUSIC 14"]);
+    expect(codes(availableGes({ ...base, courses, filter: "GE-4", scheduleTerm: "Winter 2027" }))).toEqual(["MUSIC 14"]);
   });
 
   it("picks the best fits across subjects when no subject is chosen", () => {
@@ -58,12 +61,12 @@ describe("available GEs", () => {
     expect(out.results[0].fills).toEqual(["GE-3", "GE-8"]);
   });
 
-  it("flags a subject whose GEs the student has already covered, and puts classes that still help first", () => {
+  it("flags a GE category the student has already covered, and puts classes that still help first", () => {
     const progress = geProgress([
       { id: "A", ge: ["GE-4"], status: "done" }, { id: "B", ge: ["GE-4"], status: "done" }, { id: "C", ge: ["GE-4"], status: "done" },
     ]);
     const courses = [ge("HISTORY 21A", ["GE-4"]), ge("HISTORY 15", ["GE-4", "GE-8"])];
-    const out = availableGes({ ...base, courses, progress, subject: "history" });
+    const out = availableGes({ ...base, courses, progress, filter: "GE-4" });
     expect(out.coveredInSubject).toEqual(["GE-4"]);
     expect(codes(out)).toEqual(["HISTORY 15", "HISTORY 21A"]);
     expect(out.results[1]).toMatchObject({ fills: [], alreadyDone: ["GE-4"] });
@@ -71,7 +74,7 @@ describe("available GEs", () => {
 
   it("keeps a Va class useful while Category V's total is unfinished", () => {
     const progress = geProgress([{ id: "STATS7", ge: ["GE-5A"], status: "done" }]);
-    const out = availableGes({ ...base, courses: [ge("STATS 8", ["GE-5A"])], progress, subject: "math" });
+    const out = availableGes({ ...base, courses: [ge("STATS 8", ["GE-5A"])], progress, filter: "GE-5A" });
     expect(out.coveredInSubject).toEqual([]);
     expect(out.results[0].fills).toEqual(["GE-5"]);
   });

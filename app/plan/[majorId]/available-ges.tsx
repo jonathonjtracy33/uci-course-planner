@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { availableGes, GE_SUBJECTS } from "@/lib/available-ges";
+import { availableGes, MULTI, type GeFilter } from "@/lib/available-ges";
 import { GE_CATALOGUE_URL, GE_CATEGORIES, type GeProgress } from "@/lib/ge";
 import type { Quarter } from "@/lib/planner";
 import type { StudentState } from "@/lib/prereq-status";
@@ -9,6 +9,7 @@ import type { Standing } from "@/lib/restrictions";
 import { GeRow } from "./ge-picker";
 import type { GeCourses } from "./use-course-index";
 import { isBeforeLiveTerm } from "@/lib/term-dates";
+import { LiveTag } from "@/app/components/live-tag";
 
 const PAGE = 12;
 const numeral = (code: string) => (code === "GE-5" ? "V" : GE_CATEGORIES.find((c) => c.code === code)?.numeral ?? code);
@@ -19,7 +20,7 @@ const named = (code: string) => {
 const list = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 // Classes the student could add to their upcoming quarter that count toward a GE, browsable by
-// subject. Only classes they can take: offered (with open seats, once UCI posts the schedule),
+// GE category. Only classes they can take: offered (with open seats, once UCI posts the schedule),
 // prerequisites done, and not restricted away from them.
 export function AvailableGes({ quarter, geCourses, progress, student, standing, openUnits, owned, liveTerm, onAdd, onMore, onShowCourse }: {
   quarter: Quarter;
@@ -34,27 +35,30 @@ export function AvailableGes({ quarter, geCourses, progress, student, standing, 
   onMore: () => void;
   onShowCourse: (id: string) => void;
 }) {
-  const [subject, setSubject] = useState<string | null>(null);
+  const [subject, setSubject] = useState<GeFilter>(null);
   const [shown, setShown] = useState(PAGE);
   const [added, setAdded] = useState<string | null>(null);
   const scheduleTerm = liveTerm === quarter.label ? liveTerm : null;
   const { results, coveredInSubject } = geCourses
-    ? availableGes({ courses: [...geCourses.values()], progress, season: quarter.season, student, standing, owned, scheduleTerm, subject, openUnits })
+    ? availableGes({ courses: [...geCourses.values()], progress, season: quarter.season, student, standing, owned, scheduleTerm, filter: subject, openUnits })
     : { results: [], coveredInSubject: [] };
-  const subjectLabel = GE_SUBJECTS.find((s) => s.id === subject)?.label;
+  const subjectLabel = subject === MULTI ? "multi-GE" : subject ? `GE ${numeral(subject)}` : undefined;
+  // how far along each category is, for the chips
+  const left = (code: string) => { const p = progress[code]; return p ? Math.max(0, p.need - p.done - p.planned) : 0; };
   const helping = results.filter((r) => r.fills.length > 0).length;
 
   const pick = (id: string | null) => {
     setSubject(id);
     setShown(PAGE);
   };
-  const chip = (id: string | null, label: string) => (
+  const chip = (id: GeFilter, label: React.ReactNode, title?: string, done = false) => (
     <button
       key={id ?? "best"}
       type="button"
       aria-pressed={subject === id}
       onClick={() => pick(id)}
-      className={`shrink-0 rounded-full border px-3 py-1 text-sm ${subject === id ? "border-brand bg-brand text-white" : "border-border bg-surface hover:border-brand hover:text-brand"}`}
+      title={title}
+      className={`shrink-0 rounded-full border px-3 py-1 text-sm ${subject === id ? "border-brand bg-brand text-white" : done ? "border-border bg-subtle text-muted hover:border-brand" : "border-border bg-surface hover:border-brand hover:text-brand"}`}
     >
       {label}
     </button>
@@ -71,27 +75,29 @@ export function AvailableGes({ quarter, geCourses, progress, student, standing, 
           </div>
         </div>
         <p className="mt-0.5 text-sm text-muted">
-          {openUnits > 0 ? `You have room for about ${openUnits} more units in ${quarter.label}. ` : `${quarter.label} is already full, but you can swap one in. `}
-          Pick a subject you like, or let us choose the classes that do the most for your GEs.
+          {openUnits > 0 ? `Room for ~${openUnits} more units in ${quarter.label}.` : `${quarter.label} is full, but you can swap one in.`}
         </p>
-        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:flex-wrap" role="toolbar" aria-label="Subject">
+        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:flex-wrap" role="toolbar" aria-label="GE category">
           {chip(null, "✨ Best for me")}
-          {GE_SUBJECTS.map((s) => chip(s.id, s.label))}
+          {chip(MULTI, "🔀 Counts for 2+ GEs", "Classes that count toward more than one GE category")}
+          {GE_CATEGORIES.map((c) => chip(c.code, <>{c.numeral}{left(c.code) === 0 && <span aria-label="done"> ✓</span>}</>, `GE ${c.numeral}: ${c.name}`, left(c.code) === 0))}
         </div>
+        {subject && subject !== MULTI && (
+          <p className="mt-2 text-xs text-muted">GE {numeral(subject)}: {GE_CATEGORIES.find((c) => c.code === subject)?.name}</p>
+        )}
       </div>
 
-      <p className={`mx-4 mt-3 rounded-lg px-3 py-2 text-xs ${scheduleTerm ? "bg-emerald-500/10 text-emerald-800" : "bg-subtle text-muted"}`}>
+      <p className="mx-4 mt-3 flex flex-wrap items-center gap-1 text-xs text-muted">
         {scheduleTerm
-          ? <>Live from UCI&apos;s {scheduleTerm} Schedule of Classes: only classes with open seats. Updated nightly.</>
+          ? <><LiveTag /> <span className="ml-1">Only classes with open seats.</span></>
           : isBeforeLiveTerm(quarter.label, liveTerm)
-            ? <>{quarter.label} has already started, so these are classes UCI usually offers in {quarter.season}, without live seats. UCI&apos;s newest schedule is {liveTerm}.</>
-            : <>UCI hasn&apos;t posted the {quarter.label} Schedule of Classes yet (it usually comes out about 6 weeks before the quarter), so these are classes UCI usually offers in {quarter.season}. Open seats appear here automatically once it&apos;s posted.</>}
+            ? <>{quarter.label} has started: showing classes usually offered in {quarter.season}.</>
+            : <>{quarter.label} isn&apos;t posted yet: showing classes usually offered in {quarter.season}.</>}
       </p>
 
       {subject && coveredInSubject.length > 0 && (
         <p role="note" className="mx-4 mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-900">
-          <span className="font-semibold">Heads up:</span> most {subjectLabel} classes count toward {list(coveredInSubject.map(named))}, which you&apos;ve already satisfied.
-          {" "}They still count as units toward graduation{helping > 0 ? `, and the ${helping} listed first still add to a GE you need.` : ", but won't add GE progress."}
+          You&apos;ve already finished {list(coveredInSubject.map(named))}. These still count as units{helping > 0 ? `, and the first ${helping} add to another GE you need.` : "."}
         </p>
       )}
 
@@ -99,7 +105,7 @@ export function AvailableGes({ quarter, geCourses, progress, student, standing, 
         {!geCourses
           ? "Finding classes for you…"
           : subject
-            ? `${results.length} ${subjectLabel} class${results.length === 1 ? "" : "es"} you can take in ${quarter.label}`
+            ? `${results.length} ${subjectLabel} class${results.length === 1 ? "" : "es"} you can take`
             : `Best GE picks for ${quarter.label}`}
         {added && <span className="ml-2 font-medium text-brand">✓ Added {added} to {quarter.label}</span>}
       </p>
@@ -131,7 +137,7 @@ export function AvailableGes({ quarter, geCourses, progress, student, standing, 
       {geCourses && results.length === 0 && (
         <p className="p-4 text-sm text-muted">
           {subject
-            ? `No open ${subjectLabel} GE classes you can take in ${quarter.label} right now. Try another subject${scheduleTerm ? ", or check back: seats open up as students change schedules" : ""}.`
+            ? `No open ${subjectLabel} classes you can take right now.${scheduleTerm ? " Seats open up as students change schedules, so check back." : ""}`
             : "Your GE categories are covered by classes you've taken or planned. 🎉"}
         </p>
       )}

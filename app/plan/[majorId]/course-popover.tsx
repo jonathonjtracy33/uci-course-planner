@@ -5,6 +5,7 @@ import type { PrereqTree } from "@/db/schema";
 import { catalogueUrl } from "@/lib/links";
 import { courseStatus, type StudentState } from "@/lib/prereq-status";
 import { MissingList } from "./missing-list";
+import { LiveTag } from "@/app/components/live-tag";
 
 type ApiCourse = {
   id: string;
@@ -150,7 +151,7 @@ export function CoursePopover({ courseId, liveTerm, student, isTaken, onMarkTake
           )}
           {liveTerm && (
             <div>
-              <dt className="text-xs font-medium text-muted">{liveTerm} sections (live from UCI&apos;s Schedule of Classes)</dt>
+              <dt className="flex items-center gap-2 text-xs font-medium text-muted">{liveTerm} sections <LiveTag /></dt>
               <dd className="mt-1">
                 {liveSections === undefined ? <span className="text-xs text-muted">Loading…</span> : liveSections.length === 0 ? <span className="text-xs text-muted">Not offered in {liveTerm}.</span> : (
                   <div className="overflow-x-auto">

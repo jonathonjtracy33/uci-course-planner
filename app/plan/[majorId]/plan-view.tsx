@@ -18,6 +18,7 @@ import { GePanel } from "./ge-panel";
 import { catalogueUrl } from "@/lib/links";
 import { courseStatus, type Missing, type StudentState } from "@/lib/prereq-status";
 import { checkRestriction, type RestrictionCheck } from "@/lib/restrictions";
+import { LiveTag } from "@/app/components/live-tag";
 import { AddCourseDialog } from "./add-course-dialog";
 import { CoursePopover } from "./course-popover";
 import { AvailableGes } from "./available-ges";
@@ -108,6 +109,8 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
     completed: [...settings.taken, ...credit.completed],
     exams: credit.exams,
     offeredSince,
+    pinned: Object.fromEntries(settings.pinned.map((p) => [p.id, p.quarter])),
+    removed: settings.dropped,
   });
   // On time but behind: add summer classes only if the plan can't finish in 4 years without them.
   const regular = planWith(target.summers === true);
@@ -226,8 +229,8 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
       fullLoad: FULL_LOAD,
     });
     setAutoNote(result.length
-      ? `Added ${result.length} GE course${result.length === 1 ? "" : "s"}. Remove any with ×, or use “Add a GE” to swap one.`
-      : "Nothing to add: your GE categories are covered, or there's no room left in your quarters.");
+      ? `Added ${result.length} GE${result.length === 1 ? "" : "s"}.`
+      : "Nothing to add: your GEs are covered or your quarters are full.");
     if (result.length) update({ added: [...settings.added, ...result] });
   };
 
@@ -257,6 +260,40 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
         ...(geByQuarter.get(nextQuarter.index) ?? []).map((g): NextCourse => ({ id: g.id, code: g.facts?.code ?? g.id, title: g.facts?.title ?? "", units: g.facts?.units ?? 4, kind: "added", live: geCourses?.get(g.id)?.live ?? exploreData?.get(g.id)?.live })),
       ]
     : [];
+
+  // Editing the plan: drag a course to another quarter, or take it out (it stays listed as required).
+  const moveItem = (id: string, quarter: number) => update({ pinned: [...settings.pinned.filter((p) => p.id !== id), { id, quarter }] });
+  const removeItem = (id: string) => {
+    update({ dropped: [...new Set([...settings.dropped, id])], pinned: settings.pinned.filter((p) => p.id !== id) });
+    setSelectedId(null);
+  };
+  const restoreItem = (id: string) => update({ dropped: settings.dropped.filter((d) => d !== id) });
+  const moveAdded = (id: string, from: number, to: number) =>
+    update({ added: settings.added.map((a) => (a.id === id && a.quarter === from ? { ...a, quarter: to } : a)) });
+  const onDropInto = (to: number, data: string) => {
+    const [kind, id, from] = data.split("|");
+    if (kind === "req" && id) moveItem(id, to);
+    else if (kind === "add" && id && from !== undefined) moveAdded(id, Number(from), to);
+  };
+  // A course the student moved ahead of one of its prerequisites (or into the same quarter).
+  const quarterIndexOf = new Map(plan.quarters.flatMap((q) => q.items.map((i) => [i.id, q.index] as const)));
+  const doneSet = new Set([...settings.taken, ...credit.completed]);
+  const tooEarly = (item: PlannedItem): string[] => {
+    const at = quarterIndexOf.get(item.id);
+    if (at === undefined || !settings.pinned.some((p) => p.id === item.id)) return [];
+    const late = (id: string, sameOk: boolean) => {
+      if (doneSet.has(baseId(id))) return false;
+      const q = quarterIndexOf.get(id);
+      return q === undefined || (sameOk ? q > at : q >= at);
+    };
+    return [...item.prereqs.filter((p) => late(p, false)), ...item.coreqs.filter((c) => late(c, true))]
+      .map((id) => lookup.courses.get(baseId(id))?.code ?? id);
+  };
+  const edited = settings.pinned.length > 0 || settings.dropped.length > 0;
+  const stillRequired = [
+    ...plan.removed.map((item) => ({ item, note: "Removed", restore: () => restoreItem(item.id) })),
+    ...plan.unscheduled.map(({ item, reason }) => ({ item, note: reason, restore: settings.pinned.some((p) => p.id === item.id) ? () => update({ pinned: settings.pinned.filter((p) => p.id !== item.id) }) : undefined })),
+  ];
 
   // Taking a course means its prerequisites were taken too.
   const markTaken = (id: string) => {
@@ -291,10 +328,10 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{shortName(major.name)}</h1>
           {major.catalogYear && (
-            <p className="mt-1 text-sm text-muted">
-              {undeclared ? "GE requirements" : "Requirements"} from the {major.catalogYear.slice(0, 4)}–{major.catalogYear.slice(4)} catalog
-              {dataUpdated && <> · UCI data updated {dataUpdated}</>}
-              {liveTerm && <> · live seats for {liveTerm}</>}
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+              <span>{major.catalogYear.slice(0, 4)}–{major.catalogYear.slice(6)} catalog</span>
+              {dataUpdated && <span>· Updated {dataUpdated}</span>}
+              {liveTerm && <><span>·</span><LiveTag term={liveTerm} /></>}
             </p>
           )}
           <p className="mt-2 text-sm">
@@ -311,8 +348,6 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
             </Link>
             {" · "}
             <MyPlanLink />
-            {" · "}
-            <Link href={`/feedback?from=/plan/${major.id}`} className="font-medium text-brand hover:underline">💬 Feedback</Link>
           </p>
           <label className="mt-2 flex items-center gap-2 text-xs text-muted">
             {undeclared ? "Try a major:" : "Change major:"}
@@ -323,14 +358,14 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
               className="max-w-[16rem] rounded-md border border-border bg-surface px-2 py-1 text-xs text-foreground"
             >
               <option value="undeclared">Undeclared / exploring</option>
-              {majors.map((m) => <option key={m.id} value={m.id}>{shortName(m.name)}{m.degreeType ? ` (${m.degreeType})` : ""}</option>)}
+              {majors.map((m) => <option key={m.id} value={m.id}>{shortName(m.name)}{m.degreeType && !m.name.includes(`(${m.degreeType})`) ? ` (${m.degreeType})` : ""}</option>)}
             </select>
           </label>
         </div>
-        <dl className="flex gap-6 text-sm">
-          <Stat label="Units completed" value={unknownUnits && !index ? "…" : unitsDone} />
-          <Stat label="Units needed" value={unknownUnits && !index ? "…" : unitsNeeded} hint={`of ${UNITS_TO_GRADUATE} to graduate`} />
-          <Stat label="Per quarter" value={unknownUnits && !index ? "…" : Math.ceil(unitsNeeded / quartersLeft)} hint={`over ${quartersLeft} ${summersOn ? "terms incl. summers" : "quarters"}`} />
+        <dl className="w-full space-y-1.5 rounded-xl border border-border bg-surface px-4 py-3 text-sm sm:w-56">
+          <Stat label="Units done" value={unknownUnits && !index ? "…" : unitsDone} />
+          <Stat label="Units left" value={unknownUnits && !index ? "…" : unitsNeeded} hint={`of ${UNITS_TO_GRADUATE}`} />
+          <Stat label="Per quarter" value={unknownUnits && !index ? "…" : Math.ceil(unitsNeeded / quartersLeft)} hint={`× ${quartersLeft}`} />
         </dl>
       </header>
 
@@ -453,17 +488,14 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
           index={index}
           onSearchFocus={() => setWantIndex(true)}
           apExams={apExams}
-          onReset={() => update({ entryYear, firstQuarter: 0, maxUnits: 16, taken: [], ap: {}, added: [], fill: false, setup: 0, unitsDone: 0, grad: 12, summer: false, sections: [] })}
+          onReset={() => update({ entryYear, firstQuarter: 0, maxUnits: 16, taken: [], ap: {}, added: [], fill: false, setup: 0, unitsDone: 0, grad: 12, summer: false, sections: [], pinned: [], dropped: [] })}
         />
       </div>
 
       {undeclared && (
         <div className="mt-4 rounded-xl border border-brand/40 bg-brand-soft p-4 text-sm">
-          <p className="font-medium">Exploring before you declare?</p>
-          <p className="mt-1 text-muted">
-            GEs count toward every major, so they&apos;re the safest classes to take now. Press <span className="font-medium text-foreground">Plan my GEs for me</span>,
-            and when a major interests you, pick it from <span className="font-medium text-foreground">Try a major</span>: everything you entered carries over.
-          </p>
+          <p className="font-medium">Exploring?</p>
+          <p className="mt-1 text-muted">GEs count for every major. Try <span className="font-medium text-foreground">Plan my GEs for me</span>, then <span className="font-medium text-foreground">Try a major</span> anytime.</p>
         </div>
       )}
 
@@ -481,15 +513,15 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
         <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             {settings.fill ? (
-              <p>Added <span className="font-semibold">{electiveUnits} units</span> of free electives so your plan reaches {UNITS_TO_GRADUATE}. Use <span className="font-medium">Pick a course</span> on any slot to choose a real class.</p>
+              <p>Added <span className="font-semibold">{electiveUnits} units</span> of electives to reach {UNITS_TO_GRADUATE}.</p>
             ) : (
               <p>
                 Your plan adds up to <span className="font-semibold">{unitsDone + unitsPlanned} of {UNITS_TO_GRADUATE} units</span>
-                {gap > 0 && <>: <span className="font-semibold">{gap} units short</span>. Fill the rest with electives, a minor, or more GEs.</>}
+                {gap > 0 && <>: <span className="font-semibold">{gap} short</span></>}
               </p>
             )}
             {belowFullTime > 0 && (
-              <p className="mt-1 text-xs text-warn-ink">{belowFullTime} quarter{belowFullTime === 1 ? " is" : "s are"} under {FULL_TIME} units, UCI&apos;s full-time minimum.</p>
+              <p className="mt-1 text-xs text-warn-ink">{belowFullTime} quarter{belowFullTime === 1 ? " is" : "s are"} under {FULL_TIME} units (full-time).</p>
             )}
           </div>
           {(gap > 0 || settings.fill) && (
@@ -516,8 +548,17 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
         <Legend className="border-l-gold bg-gold-soft" label="Prerequisite" />
         <Legend className="border-dashed border-muted" label="Elective slot" />
         <Legend className="border-l-emerald-500 bg-emerald-500/10" label="Course you added" />
-        <span className="hidden sm:inline">· Click a course to see what it requires and unlocks</span>
+        <span className="hidden sm:inline">· Drag to move · × to remove</span>
+        {edited && (
+          <button type="button" onClick={() => update({ pinned: [], dropped: [] })} className="ml-auto font-medium text-brand hover:underline">
+            Undo my changes
+          </button>
+        )}
       </div>
+
+      {stillRequired.length > 0 && (
+        <div className="mt-4 lg:hidden"><StillRequired entries={stillRequired} lookup={lookup} /></div>
+      )}
 
       <div className="mt-4 lg:grid lg:grid-cols-[1fr_20rem] lg:gap-6">
         <div className="min-w-0 space-y-6">
@@ -529,33 +570,21 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
               <div className={`grid gap-3 ${quarters.length === 4 ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
                 {quarters.map((q) => "past" in q
                   ? <PastQuarter key={q.index} index={q.index} entryYear={settings.entryYear} />
-                  : <QuarterCard key={q.index} quarter={q} units={quarterUnits(q)} maxUnits={settings.maxUnits} electives={electives.get(q.index) ?? 0} lookup={lookup} roleOf={roleOf} onSelect={select} ge={geByQuarter.get(q.index) ?? []} geIssues={geIssues} onAddGe={() => setPicker({ quarter: q.index })} onAddCourse={() => setCourseDialog(q.index)} onRemoveGe={removeGe} onShowCourse={(id) => setPopover({ id, quarter: q.index })} />)}
+                  : <QuarterCard key={q.index} quarter={q} units={quarterUnits(q)} maxUnits={settings.maxUnits} electives={electives.get(q.index) ?? 0} lookup={lookup} roleOf={roleOf} onSelect={select} ge={geByQuarter.get(q.index) ?? []} geIssues={geIssues} onAddGe={() => setPicker({ quarter: q.index })} onAddCourse={() => setCourseDialog(q.index)} onRemoveGe={removeGe} onShowCourse={(id) => setPopover({ id, quarter: q.index })} onRemove={removeItem} onDrop={(data) => onDropInto(q.index, data)} tooEarly={tooEarly} />)}
               </div>
             </section>
           ))}
 
-          {plan.unscheduled.length > 0 && (
-            <section>
-              <h2 className="mb-2 text-sm font-semibold text-muted">Couldn&apos;t schedule</h2>
-              <ul className="space-y-2">
-                {plan.unscheduled.map(({ item, reason }) => (
-                  <li key={item.id} className="text-sm">
-                    <CourseChip item={item} lookup={lookup} role={roleOf(item.id)} onSelect={select} />
-                    <p className="mt-1 text-xs text-muted">{reason}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </div>
 
         <aside className="hidden lg:block">
-          <div className="sticky top-6">
+          <div className="sticky top-6 space-y-4">
+            {stillRequired.length > 0 && <StillRequired entries={stillRequired} lookup={lookup} />}
             {selected ? (
-              <CourseDetails item={selected} lookup={lookup} quarter={quarterOf.get(selected.id)} items={items} dependents={dependents.get(selected.id) ?? []} onSelect={select} onMarkTaken={markTaken} onClose={() => setSelectedId(null)} />
+              <CourseDetails item={selected} lookup={lookup} quarter={quarterOf.get(selected.id)} items={items} dependents={dependents.get(selected.id) ?? []} onSelect={select} onMarkTaken={markTaken} onClose={() => setSelectedId(null)} quarters={planned} onMove={moveItem} onRemove={removeItem} />
             ) : (
               <div className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">
-                Select a course to see why it&apos;s in your plan, what it requires, and what it unlocks.
+                Click a course to see what it needs and unlocks.
               </div>
             )}
           </div>
@@ -606,7 +635,7 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
       {/* Mobile: details slide up as a sheet */}
       {selected && (
         <div className="fixed inset-x-0 bottom-0 z-20 max-h-[70vh] overflow-y-auto rounded-t-2xl border-t border-border bg-surface shadow-2xl lg:hidden">
-          <CourseDetails item={selected} lookup={lookup} quarter={quarterOf.get(selected.id)} items={items} dependents={dependents.get(selected.id) ?? []} onSelect={select} onMarkTaken={markTaken} onClose={() => setSelectedId(null)} />
+          <CourseDetails item={selected} lookup={lookup} quarter={quarterOf.get(selected.id)} items={items} dependents={dependents.get(selected.id) ?? []} onSelect={select} onMarkTaken={markTaken} onClose={() => setSelectedId(null)} quarters={planned} onMove={moveItem} onRemove={removeItem} />
         </div>
       )}
     </div>
@@ -615,10 +644,12 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
 
 function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
-      {hint && <dd className="text-[11px] text-muted">{hint}</dd>}
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right">
+        <span className="text-lg font-semibold tabular-nums">{value}</span>
+        {hint && <span className="ml-1 text-xs text-muted">{hint}</span>}
+      </dd>
     </div>
   );
 }
@@ -644,14 +675,21 @@ function PastQuarter({ index, entryYear }: { index: number; entryYear: number })
 
 type GeIssues = (g: GeItem) => { missing: Missing[]; restriction: RestrictionCheck } | null;
 
-function QuarterCard({ quarter, units, maxUnits, electives, lookup, roleOf, onSelect, ge, geIssues, onAddGe, onAddCourse, onRemoveGe, onShowCourse }: {
+function QuarterCard({ quarter, units, maxUnits, electives, lookup, roleOf, onSelect, ge, geIssues, onAddGe, onAddCourse, onRemoveGe, onShowCourse, onRemove, onDrop, tooEarly }: {
   quarter: Quarter; units: number; maxUnits: number; electives: number; lookup: Lookup; roleOf: (id: string) => Role; onSelect: (id: string) => void;
   ge: GeItem[]; geIssues: GeIssues; onAddGe: () => void; onAddCourse: () => void; onRemoveGe: (g: GeItem) => void; onShowCourse: (id: string) => void;
+  onRemove: (id: string) => void; onDrop: (data: string) => void; tooEarly: (item: PlannedItem) => string[];
 }) {
   const open = Math.max(0, FULL_LOAD - units);
   const anySelected = roleOf("\0") !== null; // any course selected: GEs dim like other unrelated courses
+  const [over, setOver] = useState(false);
   return (
-    <div className="flex min-w-0 flex-col rounded-xl border border-border bg-surface p-3">
+    <div
+      className={`flex min-w-0 flex-col rounded-xl border bg-surface p-3 transition ${over ? "border-brand bg-brand-soft/40 ring-2 ring-brand/30" : "border-border"}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); onDrop(e.dataTransfer.getData(DRAG_TYPE)); }}
+    >
       <div className="flex items-baseline justify-between">
         <h3 className="text-sm font-semibold">{quarter.label}</h3>
         <span className="text-xs tabular-nums text-muted">{units} units</span>
@@ -661,7 +699,7 @@ function QuarterCard({ quarter, units, maxUnits, electives, lookup, roleOf, onSe
       </div>
       <ul className="mt-3 flex-1 space-y-1.5">
         {quarter.items.map((item) => (
-          <li key={item.id}><CourseChip item={item} lookup={lookup} role={roleOf(item.id)} onSelect={onSelect} /></li>
+          <li key={item.id}><CourseChip item={item} lookup={lookup} role={roleOf(item.id)} onSelect={onSelect} onRemove={onRemove} early={tooEarly(item)} /></li>
         ))}
         {ge.map((g) => (
           <li key={g.id}>
@@ -701,7 +739,11 @@ function GeChip({ item, issues, dimmed, onRemove, onShowCourse }: {
   const restricted = issues && (issues.restriction.kind === "blocked" || issues.restriction.kind === "priority");
   const code = item.facts?.code ?? item.id;
   return (
-    <div className={`flex items-start gap-1 rounded-lg border border-border border-l-4 border-l-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 ${dimmed ? "opacity-35" : ""}`}>
+    <div
+      draggable
+      onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, `add|${item.id}|${item.quarter}`); e.dataTransfer.effectAllowed = "move"; }}
+      className={`flex cursor-grab items-start gap-1 rounded-lg border border-border border-l-4 border-l-emerald-500 bg-emerald-500/10 px-2.5 py-1.5 active:cursor-grabbing ${dimmed ? "opacity-35" : ""}`}
+    >
       <div className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <a
@@ -739,31 +781,78 @@ const roleStyles: Record<Exclude<Role, null>, string> = {
   dimmed: "opacity-35",
 };
 
-function CourseChip({ item, lookup, role, onSelect }: { item: PlannedItem; lookup: Lookup; role: Role; onSelect: (id: string) => void }) {
+const DRAG_TYPE = "application/x-gradsmith-course";
+
+function CourseChip({ item, lookup, role, onSelect, onRemove, early = [] }: {
+  item: PlannedItem; lookup: Lookup; role: Role; onSelect: (id: string) => void; onRemove?: (id: string) => void; early?: string[];
+}) {
   const code = item.placeholder ? "Elective" : lookup.courses.get(baseId(item.id))?.code ?? item.id;
   const isPrereq = item.reason.startsWith("Prerequisite");
   const kind = item.placeholder
     ? "border-dashed border-muted/60 bg-transparent"
     : isPrereq ? "border-l-4 border-l-gold bg-gold-soft" : "border-l-4 border-l-brand bg-brand-soft";
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(item.id)}
-      aria-pressed={role === "selected"}
-      className={`w-full rounded-lg border border-border px-2.5 py-1.5 text-left transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand ${kind} ${role ? roleStyles[role] : ""}`}
+    <div
+      draggable={!!onRemove}
+      onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, `req|${item.id}`); e.dataTransfer.effectAllowed = "move"; }}
+      className={`group relative rounded-lg border border-border transition hover:brightness-95 ${onRemove ? "cursor-grab active:cursor-grabbing" : ""} ${kind} ${role ? roleStyles[role] : ""}`}
     >
-      <span className="flex items-baseline justify-between gap-2">
-        <span className="font-mono text-xs font-semibold">{code}{item.id.includes("#") && ` (×${item.id.split("#")[1]})`}</span>
-        <span className="text-[11px] tabular-nums text-muted">{item.units}u</span>
-      </span>
-      <span className="block truncate text-xs text-muted">{item.title}</span>
-    </button>
+      <button
+        type="button"
+        onClick={() => onSelect(item.id)}
+        aria-pressed={role === "selected"}
+        className="w-full rounded-lg px-2.5 py-1.5 pr-6 text-left focus-visible:outline-2 focus-visible:outline-brand"
+      >
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="font-mono text-xs font-semibold">{code}{item.id.includes("#") && ` (×${item.id.split("#")[1]})`}</span>
+          <span className="text-[11px] tabular-nums text-muted">{item.units}u</span>
+        </span>
+        <span className="block truncate text-xs text-muted">{item.title}</span>
+        {early.length > 0 && <span className="mt-0.5 block text-[11px] font-medium text-red-600">Take {early.join(", ")} first</span>}
+      </button>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={() => onRemove(item.id)}
+          aria-label={`Remove ${code} from the plan`}
+          title="Remove from plan"
+          className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded text-muted opacity-60 hover:bg-black/5 hover:text-red-600 hover:opacity-100 group-hover:opacity-100"
+        >
+          ×
+        </button>
+      )}
+    </div>
   );
 }
 
-function CourseDetails({ item, lookup, quarter, items, dependents, onSelect, onMarkTaken, onClose }: {
+// Required courses that aren't on the plan: ones the student removed, and ones that couldn't fit.
+function StillRequired({ entries, lookup }: { entries: { item: PlannedItem; note: string; restore?: () => void }[]; lookup: Lookup }) {
+  return (
+    <section aria-labelledby="still-required" className="rounded-xl border border-red-300 bg-red-50 p-4">
+      <h2 id="still-required" className="text-sm font-semibold text-red-700">Still required · not in your plan</h2>
+      <ul className="mt-2 space-y-1.5">
+        {entries.map(({ item, note, restore }) => (
+          <li key={item.id} className="flex items-start justify-between gap-2 rounded-lg bg-white/70 px-2.5 py-1.5">
+            <span className="min-w-0">
+              <span className="block font-mono text-xs font-semibold text-red-700">{item.placeholder ? "Elective" : lookup.courses.get(baseId(item.id))?.code ?? item.id}</span>
+              <span className="block truncate text-xs text-red-700/80">{item.title} · {note}</span>
+            </span>
+            {restore && (
+              <button type="button" onClick={restore} className="shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100">
+                Add back
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function CourseDetails({ item, lookup, quarter, items, dependents, onSelect, onMarkTaken, onClose, quarters, onMove, onRemove }: {
   item: PlannedItem; lookup: Lookup; quarter?: string; items: Map<string, PlannedItem>; dependents: string[];
   onSelect: (id: string) => void; onMarkTaken: (id: string) => void; onClose: () => void;
+  quarters: Quarter[]; onMove: (id: string, quarter: number) => void; onRemove: (id: string) => void;
 }) {
   const course = lookup.courses.get(baseId(item.id));
   const details = lookup.details[baseId(item.id)];
@@ -798,8 +887,25 @@ function CourseDetails({ item, lookup, quarter, items, dependents, onSelect, onM
         {item.placeholder && <Row label="What to do">Pick a course from your department&apos;s approved list for this requirement.</Row>}
       </dl>
 
+      <div className="mt-4 flex gap-2">
+        <label className="flex-1">
+          <span className="sr-only">Move to</span>
+          <select
+            value={quarters.find((q) => q.label === quarter)?.index ?? ""}
+            onChange={(e) => onMove(item.id, Number(e.target.value))}
+            className="w-full rounded-lg border border-border bg-surface px-2 py-2 text-sm"
+          >
+            {!quarters.some((q) => q.label === quarter) && <option value="">Move to…</option>}
+            {quarters.map((q) => <option key={q.index} value={q.index}>Move to {q.label}</option>)}
+          </select>
+        </label>
+        <button type="button" onClick={() => onRemove(item.id)} className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-red-600 hover:border-red-400">
+          Remove
+        </button>
+      </div>
+
       {!item.placeholder && (
-        <button type="button" onClick={() => onMarkTaken(item.id)} className="mt-4 w-full rounded-lg border border-border px-3 py-2 text-sm font-medium hover:border-brand hover:text-brand">
+        <button type="button" onClick={() => onMarkTaken(item.id)} className="mt-2 w-full rounded-lg border border-border px-3 py-2 text-sm font-medium hover:border-brand hover:text-brand">
           ✓ Mark as taken{requires.length > 0 && " (with its prerequisites)"}
         </button>
       )}

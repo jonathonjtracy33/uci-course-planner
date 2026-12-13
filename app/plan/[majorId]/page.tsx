@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getMajors, getPlanPage } from "@/lib/data";
@@ -38,8 +37,7 @@ function PlanSkeleton() {
 export default function PlanPage(props: PageProps<"/plan/[majorId]">) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <Link href="/" className="text-sm text-muted hover:text-brand">← All majors</Link>
-      <div className="mt-4">
+      <div>
         <Suspense fallback={<PlanSkeleton />}>
           <Plan params={props.params} />
         </Suspense>

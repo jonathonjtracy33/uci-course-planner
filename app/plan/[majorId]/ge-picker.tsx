@@ -11,6 +11,7 @@ import { LiveBadge } from "./live-badge";
 import { MissingList } from "./missing-list";
 import type { GeCourses } from "./use-course-index";
 import { SEASON_LETTER } from "@/lib/planner/types";
+import { LiveTag } from "@/app/components/live-tag";
 
 const LIMIT = 60;
 const numeralOf = (code: string) => (code === "GE-5" ? "V" : GE_CATEGORIES.find((c) => c.code === code)?.numeral ?? code);
@@ -87,9 +88,8 @@ export function GePicker({ quarter, category, geCourses, progress, student, stan
               <h2 id="ge-picker-title" className="text-base font-semibold">Add a GE to {quarter.label}</h2>
               <p className="mt-0.5 text-xs text-muted">
                 {scheduleTerm
-                  ? <>Approved GE courses on UCI&apos;s {quarter.label} Schedule of Classes, with live seats. </>
-                  : <>Approved GE courses UCI has offered in {quarter.season} recently. </>}
-                Click a course name for its UCI catalogue page.{" "}
+                  ? <><LiveTag className="mr-1" /> GE classes with open seats. </>
+                  : <>GE classes UCI usually offers in {quarter.season}. </>}
                 <a href={GE_CATALOGUE_URL} target="_blank" rel="noreferrer" className="text-brand underline">UCI GE requirements ↗</a>
               </p>
             </div>

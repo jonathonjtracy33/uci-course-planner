@@ -20,7 +20,6 @@ export function GePanel({ progress, onFind, onAutoPlan, autoReady, note }: {
         <h2 id="ge-heading" className="text-sm font-semibold">General Education <span className="font-normal text-muted">· {complete} of {GE_CATEGORIES.length} categories covered</span></h2>
         <a href={GE_CATALOGUE_URL} target="_blank" rel="noreferrer" className="text-xs text-brand underline">UCI GE requirements ↗</a>
       </div>
-      <p className="mt-1 text-xs text-muted">Major courses that are also approved GEs count automatically. One course can fill several categories.</p>
       {complete < GE_CATEGORIES.length && (
         <button
           type="button"

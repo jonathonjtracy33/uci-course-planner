@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { PlanOptions } from "@/app/components/plan-options";
 import type { ApExam, CourseGrant } from "@/lib/planner/ap";
 import type { PlannedItem } from "@/lib/planner";
 import { LanguageCheckbox } from "./language-checkbox";
@@ -60,10 +62,29 @@ export function SetupFlow({ majorId, planSearch, settings, update, baseline, req
   const codeOf = (id: string) => factsOf(id)?.code ?? id;
   const taken = new Set(settings.taken);
   // Finish the questionnaire (in one update, so any last change isn't lost).
+  // Last, the student picks Free or Plus; then the plan appears.
+  const [choosing, setChoosing] = useState<Partial<PlanSettings> | null>(null);
   const done = (change: Partial<PlanSettings> = {}) => {
-    update({ ...change, setup: 0 });
+    setChoosing(change);
     window.scrollTo({ top: 0 });
   };
+  const finish = () => {
+    update({ ...choosing, setup: 0 });
+    window.scrollTo({ top: 0 });
+  };
+
+  if (choosing) {
+    return (
+      <section className="rounded-2xl border border-brand/40 bg-surface p-5 shadow-sm sm:p-6" aria-labelledby="choose-title">
+        <h2 id="choose-title" className="text-xl font-semibold tracking-tight sm:text-2xl">Your plan is ready 🎉</h2>
+        <p className="mt-1 text-muted">Pick how you&apos;d like to use it.</p>
+        <div className="mt-5">
+          <PlanOptions onFree={finish} freeLabel="See my plan →" />
+        </div>
+        <button type="button" onClick={() => setChoosing(null)} className="mt-4 text-sm text-muted hover:text-brand">← Back</button>
+      </section>
+    );
+  }
 
   const toggle = (id: string) => {
     if (taken.has(id)) update({ taken: settings.taken.filter((t) => t !== id) });

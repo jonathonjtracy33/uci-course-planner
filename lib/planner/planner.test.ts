@@ -322,3 +322,30 @@ describe("graduation goals and summers", () => {
     expect(plan.quarters.at(-1)!.index).toBe(14);
   });
 });
+
+describe("student edits", () => {
+  const catalog = catalogOf(course("A"), course("B", { prerequisiteTree: req("A") }), course("C"));
+  const reqs = [take("A", ["A"]), take("B", ["B"]), take("C", ["C"])];
+
+  it("puts a moved course in the quarter the student picked, and its dependents after it", () => {
+    const plan = buildPlan(reqs, catalog, { ...opts, pinned: { A: 2 } });
+    expect(where(plan, "A")).toBe(2);
+    expect(where(plan, "B")).toBeGreaterThan(2);
+  });
+
+  it("takes a removed course out and lists it, along with prerequisites pulled in only for it", () => {
+    const plan = buildPlan([take("B", ["B"]), take("C", ["C"])], catalog, { ...opts, removed: ["B"] });
+    expect(planned(plan)).toEqual(["C"]);
+    expect(plan.removed.map((i) => i.id)).toEqual(["B"]);
+  });
+
+  it("lets dependents go ahead when their prerequisite is removed", () => {
+    const plan = buildPlan(reqs, catalog, { ...opts, removed: ["A"] });
+    expect(planned(plan)).toEqual(["B", "C"]);
+    expect(plan.unscheduled).toEqual([]);
+  });
+
+  it("ignores removals left over from another major", () => {
+    expect(buildPlan(reqs, catalog, { ...opts, removed: ["ZZZ"] }).removed).toEqual([]);
+  });
+});

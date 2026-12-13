@@ -7,7 +7,7 @@ import { PER_HOUR, validFeedback } from "@/lib/feedback-rules";
 // A salted hash of the sender's IP, so one person can't flood the form, without storing the IP.
 function senderOf(req: Request): string {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  return createHash("sha256").update(`${process.env.FEEDBACK_SALT ?? "degreepath"}:${ip}`).digest("hex").slice(0, 32);
+  return createHash("sha256").update(`${process.env.FEEDBACK_SALT ?? "gradsmith"}:${ip}`).digest("hex").slice(0, 32);
 }
 
 // POST: save a message from the feedback form.

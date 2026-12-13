@@ -12,6 +12,7 @@ export type ScheduleOptions = {
   offeredSince: number;
   summers: boolean;
   summerUnits: number;
+  pinned?: Map<string, number>; // item id -> quarter index the student put it in
 };
 
 const SEASON_OF: Record<string, Season> = { Fall: "Fall", Winter: "Winter", Spring: "Spring", Summer1: "Summer", Summer2: "Summer", Summer10wk: "Summer" };
@@ -76,6 +77,7 @@ export function schedule(items: PlannedItem[], catalog: Catalog, opts: ScheduleO
   }));
 
   const remaining = new Map(items.map((i) => [i.id, i]));
+  const pinned = new Map([...(opts.pinned ?? [])].filter(([id]) => remaining.has(id)));
   const done = new Set<string>(); // finished in an earlier quarter
   const quarters: Quarter[] = [];
 
@@ -89,7 +91,19 @@ export function schedule(items: PlannedItem[], catalog: Catalog, opts: ScheduleO
     const placed = new Set<string>();
     const cap = season === "Summer" ? Math.min(opts.summerUnits, opts.maxUnitsPerQuarter) : opts.maxUnitsPerQuarter;
 
+    // Courses the student moved here go first, as they asked, even past the unit limit or ahead of
+    // a prerequisite (the page flags those).
+    for (const [id, at] of pinned) {
+      if (at !== q) continue;
+      const item = remaining.get(id)!;
+      quarter.items.push(item);
+      quarter.units += item.units;
+      placed.add(id);
+      remaining.delete(id);
+    }
+
     const canTake = (i: PlannedItem) =>
+      !pinned.has(i.id) &&
       i.prereqs.every((p) => done.has(p)) && q >= earliest.get(i.id)! &&
       // summer only for courses actually offered in summer; elective slots never go in summer
       (season === "Summer" ? !i.placeholder && !!seasons.get(i.id)?.has("Summer") : seasons.get(i.id)?.has(season) ?? true);
@@ -159,7 +173,7 @@ export function schedule(items: PlannedItem[], catalog: Catalog, opts: ScheduleO
     const waiting = [...item.prereqs, ...item.coreqs].filter((p) => !done.has(p));
     return {
       item,
-      reason: waiting.length ? `Waiting on ${waiting.join(", ")}` : `Didn't fit within ${opts.maxQuarters} quarters`,
+      reason: pinned.has(item.id) ? "Moved to a quarter that isn't in the plan" : waiting.length ? `Waiting on ${waiting.join(", ")}` : `Didn't fit within ${opts.maxQuarters} quarters`,
     };
   });
 

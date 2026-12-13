@@ -12,6 +12,7 @@ import { fetchGpa, fetchSections, type GpaInfo } from "@/lib/websoc";
 import { CalendarSearch } from "./calendar-search";
 import type { CourseIndex } from "./use-course-index";
 import { SITE_NAME } from "@/lib/site";
+import { LiveTag } from "@/app/components/live-tag";
 
 const RESTRICTION_CODES = "https://www.reg.uci.edu/enrollment/restrict_codes.html";
 
@@ -151,8 +152,8 @@ export function CalendarView({ quarterLabel, season, liveTerm, courses, chosen, 
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border p-4">
         <div>
           <h2 id="cal-title" className="text-base font-semibold">Weekly calendar · {posted ? quarterLabel : `${quarterLabel} (preview with ${liveTerm} times)`}</h2>
-          <p className="mt-0.5 text-xs text-muted">
-            {posted ? "Live from UCI's Schedule of Classes. Pick a section for each class; enroll in WebReg with the 5-digit codes." : `UCI hasn't posted ${quarterLabel} yet, so these are last term's times. Real ${quarterLabel} times will differ.`}
+          <p className="mt-0.5 flex flex-wrap items-center text-xs text-muted">
+            {posted ? <><LiveTag /> <span className="ml-1">Pick sections, then enroll in WebReg with the codes.</span></> : `${quarterLabel} isn't posted yet: showing last term's times.`}
           </p>
         </div>
         <span className="text-sm text-muted">{unitsPlanned} units</span>

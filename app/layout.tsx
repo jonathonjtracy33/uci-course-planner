@@ -5,6 +5,7 @@ import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from "@/lib/site";
 import { DeploymentNotice, ProductionHostProvider } from "./components/site-host";
+import { SiteHeader } from "./components/site-header";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -41,14 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col font-sans">
         <ProductionHostProvider value={productionHost ?? null}>
         <DeploymentNotice />
-        <header className="border-b border-border bg-surface">
-          <div className="mx-auto flex h-14 max-w-6xl items-center px-4">
-            <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-              <span aria-hidden className="grid size-7 place-items-center rounded-md bg-brand text-sm font-bold text-white">{SITE_NAME[0]}</span>
-              {SITE_NAME}
-            </Link>
-          </div>
-        </header>
+        <SiteHeader />
         <main className="flex-1">{children}</main>
         <footer className="border-t border-border px-4 py-6 text-center text-xs text-muted">
           <p>
@@ -57,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </p>
           <p className="mt-2 space-x-3">
             <Link href="/feedback" className="font-medium text-brand hover:underline">💬 Send feedback</Link>
+            <Link href="/help" className="underline hover:text-foreground">Help</Link>
             <Link href="/privacy" className="underline hover:text-foreground">Privacy</Link>
           </p>
         </footer>

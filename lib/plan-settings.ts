@@ -17,6 +17,8 @@ export type PlanSettings = {
   grad: number; // for an early pace: graduate after this many quarters from the first Fall (9 = a year early)
   summer: boolean; // plan summer sessions too (always on for an early pace)
   sections: string[]; // 5-digit section codes chosen for the calendar
+  pinned: { id: string; quarter: number }[]; // planned courses the student moved to a quarter themselves
+  dropped: string[]; // planned courses the student removed from the plan (still listed as required)
 };
 
 // The questionnaire: steps 1-4 (college, year, quarter, major) are on /start; the rest on the plan page.
@@ -36,7 +38,7 @@ export function fromStanding(yearInCollege: number, startFallYear: number, start
 export const UNIT_CHOICES = [12, 13, 14, 15, 16, 17, 18, 19, 20];
 export const DEFAULT_MAX_UNITS = 16;
 
-export const defaultSettings = (entryYear: number): PlanSettings => ({ entryYear, firstQuarter: 0, maxUnits: DEFAULT_MAX_UNITS, taken: [], ap: {}, hsLanguage: false, added: [], fill: false, setup: 0, unitsDone: 0, pace: "ontime", grad: ON_TIME, summer: false, sections: [] });
+export const defaultSettings = (entryYear: number): PlanSettings => ({ entryYear, firstQuarter: 0, maxUnits: DEFAULT_MAX_UNITS, taken: [], ap: {}, hsLanguage: false, added: [], fill: false, setup: 0, unitsDone: 0, pace: "ontime", grad: ON_TIME, summer: false, sections: [], pinned: [], dropped: [] });
 
 const int = (value: string | null, fallback: number, min: number, max: number) => {
   const n = Number(value);
@@ -74,6 +76,12 @@ export function parseSettings(search: string, defaultEntryYear: number): PlanSet
     grad: int(params.get("grad"), ON_TIME, 6, 18),
     summer: params.get("summer") === "1",
     sections: (params.get("sec") ?? "").split(",").filter((c) => /^\d{5}$/.test(c)),
+    pinned: (params.get("pin") ?? "").split(",").flatMap((entry) => {
+      const at = entry.lastIndexOf("@");
+      const q = Number(entry.slice(at + 1));
+      return at > 0 && Number.isInteger(q * 2) && q >= 0 && q < 18 ? [{ id: entry.slice(0, at), quarter: q }] : [];
+    }),
+    dropped: [...new Set((params.get("drop") ?? "").split(",").filter(Boolean))],
   };
 }
 
@@ -94,6 +102,8 @@ export function serializeSettings(s: PlanSettings, defaultEntryYear: number): st
   if (s.pace === "early" && s.grad !== ON_TIME) params.set("grad", String(s.grad));
   if (s.summer) params.set("summer", "1");
   if (s.sections.length) params.set("sec", s.sections.join(","));
+  if (s.pinned.length) params.set("pin", s.pinned.map((p) => `${p.id}@${p.quarter}`).join(","));
+  if (s.dropped.length) params.set("drop", s.dropped.join(","));
   const query = params.toString();
   return query ? `?${query}` : "";
 }
