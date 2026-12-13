@@ -362,10 +362,10 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
             </select>
           </label>
         </div>
-        <dl className="w-full space-y-1.5 rounded-xl border border-border bg-surface px-4 py-3 text-sm sm:w-56">
-          <Stat label="Units done" value={unknownUnits && !index ? "…" : unitsDone} />
-          <Stat label="Units left" value={unknownUnits && !index ? "…" : unitsNeeded} hint={`of ${UNITS_TO_GRADUATE}`} />
-          <Stat label="Per quarter" value={unknownUnits && !index ? "…" : Math.ceil(unitsNeeded / quartersLeft)} hint={`× ${quartersLeft}`} />
+        <dl className="w-full shrink-0 space-y-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm sm:w-72">
+          <Stat label="Units completed" value={unknownUnits && !index ? "…" : unitsDone} />
+          <Stat label="Units needed" value={unknownUnits && !index ? "…" : unitsNeeded} hint={`of ${UNITS_TO_GRADUATE} to graduate`} />
+          <Stat label="Per quarter" value={unknownUnits && !index ? "…" : Math.ceil(unitsNeeded / quartersLeft)} hint={`over ${quartersLeft} ${summersOn ? "terms incl. summers" : "quarters"}`} />
         </dl>
       </header>
 
@@ -644,11 +644,11 @@ export function PlanView({ major, courses: courseList, details, apExams, majors,
 
 function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-muted">{label}</dt>
+    <div className="flex items-start justify-between gap-3">
+      <dt className="whitespace-nowrap text-muted">{label}</dt>
       <dd className="text-right">
-        <span className="text-lg font-semibold tabular-nums">{value}</span>
-        {hint && <span className="ml-1 text-xs text-muted">{hint}</span>}
+        <span className="block text-lg font-semibold leading-tight tabular-nums">{value}</span>
+        {hint && <span className="block whitespace-nowrap text-[11px] text-muted">{hint}</span>}
       </dd>
     </div>
   );
